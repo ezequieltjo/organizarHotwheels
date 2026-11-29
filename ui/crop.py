@@ -137,7 +137,8 @@ def botao_cortar(prefix: str) -> None:
 
 
 def _dialog(prefix: str) -> None:
-    @st.dialog("Cortar imagem", width="large")
+    @st.dialog("Cortar imagem", width="large",
+               on_dismiss=lambda: st.session_state.pop("_crop_open", None))
     def _show() -> None:
         b64 = base64.b64encode(st.session_state._pending_photo).decode()
         key = f"_crop_box_{prefix}"

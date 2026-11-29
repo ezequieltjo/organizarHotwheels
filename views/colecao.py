@@ -10,7 +10,7 @@ from storage import insert_car, update_car, delete_car, set_reserva
 from camera_component import render_color_picker
 from color_sliders import render_color_sliders
 from ui.state import notify, refresh
-from ui.photos import resolve_photo, save_photo
+from ui.photos import resolve_photo, save_photo, sync_upload
 from ui.cards import render_car_list
 from ui.crop import botao_cortar
 
@@ -123,10 +123,11 @@ def _render_editar(editing_car) -> None:
         pc1, pc2 = st.columns(2)
         with pc1:
             file_photo = st.file_uploader("📁 Upload (substituir)", type=["jpg", "jpeg", "png", "webp"], key="upload_edit")
-            if file_photo:
-                st.session_state._pending_photo = file_photo.getvalue()
-            elif (_existing := resolve_photo(editing_car.foto_path)) is not None:
-                st.session_state.setdefault("_pending_photo", _existing.read_bytes())
+            sync_upload("edit", file_photo)
+            if file_photo is None and "_pending_photo" not in st.session_state:
+                _existing = resolve_photo(editing_car.foto_path)
+                if _existing is not None:
+                    st.session_state._pending_photo = _existing.read_bytes()
             if st.session_state.get("_pending_photo"):
                 render_color_picker(
                     st.session_state._pending_photo,
@@ -253,8 +254,7 @@ def _render_adicionar() -> None:
         with pc1:
             file_photo = st.file_uploader("Upload", type=["jpg", "jpeg", "png", "webp"],
                                           key="upload_add", label_visibility="collapsed")
-            if file_photo:
-                st.session_state._pending_photo = file_photo.getvalue()
+            sync_upload("add", file_photo)
             if st.session_state.get("_pending_photo"):
                 render_color_picker(
                     st.session_state._pending_photo,

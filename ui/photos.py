@@ -1,9 +1,11 @@
 """Resolução e persistência de fotos dos carros."""
 import base64
+import hashlib
 import io
 import time
 from pathlib import Path
 
+import streamlit as st
 from PIL import Image
 
 from thumbs import ensure_thumb
@@ -53,6 +55,24 @@ def img_thumb_b64(path) -> str:
     if resolved is None:
         raise FileNotFoundError(path)
     return base64.b64encode(ensure_thumb(resolved, THUMBS_DIR).read_bytes()).decode()
+
+
+def sync_upload(prefix: str, file_photo) -> None:
+    """Copia o upload para _pending_photo só quando o arquivo mudou.
+
+    O file_uploader reenvia os mesmos bytes a cada rerun; sincronizar sem
+    checar sobrescreve a foto recortada com o original assim que "Aplicar
+    recorte" reruna o script. Sem upload, limpa a marcação para que um
+    re-upload do mesmo arquivo volte a sincronizar."""
+    sig_key = f"_upload_sig_{prefix}"
+    if file_photo is None:
+        st.session_state.pop(sig_key, None)
+        return
+    upload = file_photo.getvalue()
+    sig = hashlib.sha1(upload).hexdigest()
+    if sig != st.session_state.get(sig_key) or "_pending_photo" not in st.session_state:
+        st.session_state._pending_photo = upload
+        st.session_state[sig_key] = sig
 
 
 def save_photo(photo_bytes: bytes, modelo: str, old_path: str | None = None) -> str:

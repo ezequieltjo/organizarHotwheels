@@ -5,6 +5,7 @@ from organizers import (organize_rainbow, organize_gradient, organize_by_brand,
                         _is_gray, _ring_cells, _ordered_cells,
                         _place_grays, _place_chroma, _grid_to_assignment, _ring_fill,
                         _split_overflow, _place_overflow_grays, _corner_segments,
+                        _corner_tone, _hex_to_hsv, _reserved_corner_cells,
                         _find_nearest_allowed)
 
 
@@ -430,18 +431,120 @@ def test_split_overflow_proportional_balance():
     assert 0 < corner_vals.count(0.5)                       # cinzas presentes
 
 
-def test_overflow_mids_match_corner_tone():
-    # Cinzas médios vão para a quina inferior cujo tom do anel é o mais
-    # próximo: ambos os cinzas (v~0.37) estão mais perto do canto direito
-    # (v~0.35) que do esquerdo (v~0.70) — os dois agrupam à direita.
-    grid = _make_grid(4, 6)
-    grid[3][5] = Car(id=90, cor_hex="#595959")  # canto inf-direito, v~0.35
-    grid[3][0] = Car(id=91, cor_hex="#B3B3B3")  # canto inf-esquerdo, v~0.70
-    mids = [(_gray_car(80, 0.36), 0, 0, 0.36), (_gray_car(81, 0.38), 0, 0, 0.38)]
-    _place_overflow_grays(grid, _corner_segments(grid, mids))
-    assert grid[2][4].id == 80  # agrupados na diagonal da quina direita
-    assert grid[2][5].id == 81
-    assert grid[2][0] is None   # nada perto da quina esquerda
+def _ring_grid(rows, cols):
+    """Grade rows x cols com o anel externo cheio (preto→branco), como
+    _ring_fill deixa antes de lidar com as quinas."""
+    grid = _make_grid(rows, cols)
+    ring = _ring_cells(rows, cols, 0)
+    for i, (r, c) in enumerate(ring):
+        grid[r][c] = _gray_car(300 + i, i / max(1, len(ring) - 1))
+    return grid
+
+
+def _gray_group(values):
+    """Carros cinza no formato (car, h, s, v), na ordem dos values."""
+    return [(_gray_car(200 + i, v), 0.0, 0.0, v) for i, v in enumerate(values)]
+
+
+def _corner_counts(segs):
+    return {anchor: len(cars) for cars, anchor in segs}
+
+
+def test_corner_segments_equal_quotas_extra_in_reading_order():
+    # 6 excedentes -> 2/2/1/1; a vaga extra segue a ordem de leitura
+    # (esquerda→direita, cima→baixo). Com 3: 1/1/1/0.
+    grid = _ring_grid(5, 5)
+    segs = _corner_segments(grid, _gray_group([0.5] * 6))
+    assert _corner_counts(segs) == {(0, 0): 2, (0, 4): 2, (4, 0): 1, (4, 4): 1}
+    segs = _corner_segments(grid, _gray_group([0.5] * 3))
+    assert _corner_counts(segs) == {(0, 0): 1, (0, 4): 1, (4, 0): 1, (4, 4): 0}
+
+
+def test_corner_segments_tone_bands_follow_ring():
+    # Tons em faixas contíguas (preto→branco) sobre as quinas ordenadas pelo
+    # tom do anel: mais escuro no sup-direito, mais claro no sup-esquerdo.
+    grid = _ring_grid(5, 5)
+    segs = _corner_segments(grid, _gray_group([0.1, 0.4, 0.6, 0.9]))
+    assert {a: [g[3] for g in cars] for cars, a in segs} == {
+        (0, 4): [0.1], (4, 4): [0.4], (4, 0): [0.6], (0, 0): [0.9]}
+
+
+def test_corner_tone_falls_back_to_nearest_ring_car():
+    # Quina sem vaga real (ausente/bloqueada): vale o tom do anel mais próximo.
+    grid = _ring_grid(5, 5)
+    assert _corner_tone(grid, (0, 4)) == _hex_to_hsv(grid[0][4].cor_hex)[2]
+    grid[4][0] = None
+    assert _corner_tone(grid, (4, 0)) == _hex_to_hsv(grid[3][0].cor_hex)[2]
+
+
+def test_reserved_corner_cells_keep_each_corner_tip():
+    # 4x6, 6 excedentes (2/2/1/1), miolo 2x4. Reservando quina a quina na
+    # ordem de leitura, a sup-direita tomaria a ponta da inf-direita; os
+    # pedidos por proximidade garantem a ponta de cada uma e a cota de todas.
+    grid = _ring_grid(4, 6)
+    quota = {(0, 0): 2, (0, 5): 2, (3, 0): 1, (3, 5): 1}
+    segs = [([None] * n, anchor) for anchor, n in quota.items()]
+    all_cells = {(r, c) for r in range(4) for c in range(6)}
+    reserved = _reserved_corner_cells(grid, segs, all_cells)
+    assert reserved == {(0, 0): [(1, 1), (1, 2)], (0, 5): [(1, 4), (1, 3)],
+                       (3, 0): [(2, 1)], (3, 5): [(2, 4)]}
+
+
+def test_place_overflow_grays_divergent_tones_toward_interior():
+    # Grupo misto na quina inf-esquerda (tom do canto ~0.67), na ordem que
+    # _corner_segments entrega (tom mais parecido primeiro): os braços que
+    # encostam no anel ficam com os tons próximos; o mais divergente vai para
+    # a célula de dentro, virada para os coloridos.
+    grid = _ring_grid(5, 5)
+    g30, g60, g90, g100 = (_gray_car(i, v) for i, v in
+                           ((30, 0.3), (60, 0.6), (90, 0.9), (100, 1.0)))
+    cars = [(g60, 0, 0, 0.6), (g90, 0, 0, 0.9), (g100, 0, 0, 1.0), (g30, 0, 0, 0.3)]
+    segs = [(cars, (4, 0))]
+    all_cells = {(r, c) for r in range(5) for c in range(5)}
+    reserved = _reserved_corner_cells(grid, segs, all_cells)
+    _place_overflow_grays(grid, segs, reserved)
+    assert grid[3][1] is g60    # ponta: tom mais parecido com o canto
+    assert grid[2][1] is g90    # braço que encosta no anel
+    assert grid[3][2] is g100   # braço que encosta no anel
+    assert grid[2][2] is g30    # célula de dentro: tom mais divergente
+
+
+def test_ring_fill_gray_corners_balanced_white_heavy():
+    # Coleção com muitos brancos (como a real): roteando por tom, quase todo
+    # excedente ia para a quina sup-esquerda. 20x15: anel 66, 112 cinzas ->
+    # 46 excedentes -> 12/12/11/11 (vaga extra na ordem de leitura).
+    grays = ([Car(id=i, cor_hex="#000000") for i in range(12)]
+             + [Car(id=100 + i, cor_hex="#808080") for i in range(17)]
+             + [Car(id=200 + i, cor_hex="#FFFFFF") for i in range(83)])
+    palette = ["#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF", "#00FFFF"]
+    chroma = [Car(id=1000 + i, cor_hex=palette[i % len(palette)]) for i in range(50)]
+    shelves = [ShelfConfig(id=1, nome="P1", linhas=20, colunas=15)]
+    res = organize_rainbow(grays + chroma, shelves)
+    assert len(res) == 162
+    gray_ids = {c.id for c in grays}
+    ring = set(_ring_cells(20, 15, 0))
+    near = {(0, 0): 0, (0, 14): 0, (19, 0): 0, (19, 14): 0}
+    on_ring = 0
+    for cid, (_sid, r, c) in res.items():
+        if cid not in gray_ids:
+            continue
+        if (r, c) in ring:
+            on_ring += 1
+        else:
+            anchor = min(near, key=lambda a: (max(abs(r - a[0]), abs(c - a[1])), a))
+            near[anchor] += 1
+    assert on_ring == 66
+    assert near == {(0, 0): 12, (0, 14): 12, (19, 0): 11, (19, 14): 11}
+
+
+def test_ring_fill_corners_fill_small_interior_without_dropping():
+    # 5x5: anel 16, miolo 3x3. 24 cinzas -> 8 excedentes (2 por quina) + 1
+    # colorido = 25 carros para 25 vagas: nada pode ficar de fora.
+    cars = _neutrals(24) + [Car(id=1, cor_hex="#FF0000")]
+    shelves = [ShelfConfig(id=1, nome="P1", linhas=5, colunas=5)]
+    res = organize_rainbow(cars, shelves)
+    assert len(res) == 25
+    assert res[1][1:] == (2, 2)  # colorido no centro, cercado pelas 4 quinas
 
 
 def test_chroma_never_closer_to_corner_than_gray():

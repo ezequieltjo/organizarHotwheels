@@ -283,11 +283,18 @@ BLACK_V = 0.15
 WHITE_V = 0.85
 
 
-def _corner_cells(rows: int, cols: int, anchor: tuple[int, int]) -> list[tuple[int, int]]:
-    """Células em cascas concêntricas (distância Chebyshev) a partir da quina."""
-    ar, ac = anchor
-    return sorted(((r, c) for r in range(rows) for c in range(cols)),
-                  key=lambda rc: (max(abs(rc[0] - ar), abs(rc[1] - ac)), rc))
+def _corner_key(cell: tuple[int, int], anchor: tuple[int, int]) -> tuple:
+    """Ordena as células a partir da quina: cascas de Chebyshev (o grupo
+    cresce como um quadrado a partir da ponta) e, dentro da casca, primeiro
+    as que encostam no anel. Entre os dois braços, vale o do sentido horário
+    (topo→, direita↓, fundo←, esquerda↑): a célula do meio disputada por duas
+    quinas é o braço de uma só, e os grupos crescem em cata-vento em vez de
+    a de cima/esquerda sempre vencerem.
+    """
+    dr, dc = abs(cell[0] - anchor[0]), abs(cell[1] - anchor[1])
+    # sup-esquerdo e inf-direito puxam pelo braço deitado; os outros, pelo de pé
+    arm = (dc, dr) if (anchor[0] == 0) != (anchor[1] == 0) else (dr, dc)
+    return (max(dr, dc), dr + dc) + arm
 
 
 def _split_overflow(grays: list, ring_cap: int) -> tuple[list, list]:
@@ -328,92 +335,89 @@ def _split_overflow(grays: list, ring_cap: int) -> tuple[list, list]:
     return ring, corners
 
 
-def _corner_tone(grid: list, cell: tuple[int, int]) -> float | None:
-    """Value (HSV) do carro na célula, ou None se vazia."""
-    car = grid[cell[0]][cell[1]]
-    if car is None:
+def _corner_tone(grid: list, anchor: tuple[int, int]) -> float | None:
+    """Value (HSV) do carro mais próximo da quina, ou None se a grade está vazia.
+
+    Com o anel cheio é o carro da própria célula da quina; se ela não é uma
+    vaga real (layout irregular, vaga bloqueada), vale o do anel mais próximo.
+    """
+    rows, cols = len(grid), len(grid[0])
+    occupied = [(r, c) for r in range(rows) for c in range(cols)
+                if grid[r][c] is not None]
+    if not occupied:
         return None
-    return _hex_to_hsv(car.cor_hex)[2]
+    r, c = min(occupied, key=lambda cell: _corner_key(cell, anchor))
+    return _hex_to_hsv(grid[r][c].cor_hex)[2]
 
 
 def _corner_segments(grid: list, grays: list) -> list:
-    """Agrupa cinzas excedentes por quina, ordenados pela proximidade ao
-    tom do canto (mais parecido primeiro): brancos no canto sup-esquerdo,
-    pretos no sup-direito, cinzas médios nos inferiores — cada um no canto
-    cujo tom do anel é o mais próximo do seu."""
+    """Divide os cinzas excedentes (já ordenados preto→branco) em 4 grupos
+    de mesmo tamanho, um por quina.
+
+    A vaga extra (resto da divisão por 4) segue a ordem de leitura —
+    esquerda→direita, cima→baixo: sup-esquerdo, sup-direito, inf-esquerdo,
+    inf-direito. Os tons são repartidos em faixas contíguas sobre as quinas
+    ordenadas pelo tom do anel (escuro→claro), e em cada quina o tom mais
+    parecido com o canto fica na ponta.
+    """
     if not grays:
         return []
     rows, cols = len(grid), len(grid[0])
-    blacks = [g for g in grays if g[3] <= BLACK_V]
-    whites = [g for g in grays if g[3] >= WHITE_V]
-    mids = [g for g in grays if BLACK_V < g[3] < WHITE_V]
-
-    right_tone = _corner_tone(grid, (rows - 1, cols - 1))
-    left_tone = _corner_tone(grid, (rows - 1, 0))
-    mids_right, mids_left = [], []
-    if right_tone is None and left_tone is None:
-        half = (len(mids) + 1) // 2
-        mids_right, mids_left = mids[:half], mids[half:]
-    else:
-        rt = right_tone if right_tone is not None else left_tone
-        lt = left_tone if left_tone is not None else right_tone
-        for g in mids:
-            dr, dl = abs(g[3] - rt), abs(g[3] - lt)
-            # tolerância p/ empate exato que o float quebraria por ruído
-            if dr < dl - 1e-9 or (abs(dr - dl) <= 1e-9 and rt <= lt):
-                mids_right.append(g)
-            else:
-                mids_left.append(g)
-
-    segs = [
-        (whites, (0, 0)),                       # canto sup-esquerdo
-        (blacks, (0, cols - 1)),                # canto sup-direito
-        (mids_right, (rows - 1, cols - 1)),     # inf-direito
-        (mids_left, (rows - 1, 0)),             # inf-esquerdo
-    ]
+    base, extra = divmod(len(grays), 4)
+    corners = list(dict.fromkeys([(0, 0), (0, cols - 1),
+                                  (rows - 1, 0), (rows - 1, cols - 1)]))
+    quota = {anchor: base + (i < extra) for i, anchor in enumerate(corners)}
+    tones = {anchor: _corner_tone(grid, anchor) for anchor in corners}
+    corners.sort(key=lambda a: (tones[a] is None, tones[a] or 0.0, a))
     ordered = []
-    for cars, anchor in segs:
+    start = 0
+    for anchor in corners:
+        cars = grays[start:start + quota[anchor]]
+        start += quota[anchor]
         # tom mais parecido com o canto fica na célula mais perto da
-        # quina; diverge gradualmente crescendo na diagonal
-        tone = _corner_tone(grid, anchor)
-        if tone is not None:
-            cars = sorted(cars, key=lambda g: abs(g[3] - tone))
+        # quina; diverge gradualmente crescendo para o centro
+        if tones[anchor] is not None:
+            cars = sorted(cars, key=lambda g: abs(g[3] - tones[anchor]))
         ordered.append((cars, anchor))
     return ordered
 
 
-def _reserved_corner_cells(grid: list, segs: list, slot_cells: set) -> set:
-    """Células livres mais próximas de cada quina, reservadas aos seus cinzas.
+def _reserved_corner_cells(grid: list, segs: list, slot_cells: set) -> dict:
+    """Células livres de cada quina — {quina: [células]}, como _corner_key as
+    ordena a partir da ponta.
 
-    Coloridos não podem ocupá-las — garante que nas quinas nenhum colorido
-    fique mais perto da ponta que um cinza daquele grupo."""
-    reserved = set()
-    if not segs:
-        return reserved
-    rows, cols = len(grid), len(grid[0])
-    for cars, anchor in segs:
-        need = len(cars)
-        for r, c in _corner_cells(rows, cols, anchor):
-            if need == 0:
-                break
-            if (r, c) in slot_cells and grid[r][c] is None:
-                reserved.add((r, c))
-                need -= 1
+    Reservadas aos cinzas do grupo: coloridos não podem ocupá-las, então nas
+    quinas nenhum colorido fica mais perto da ponta que um cinza. Os pedidos
+    (célula, quina) são atendidos do mais próximo ao mais distante, então a
+    ponta de cada quina fica com o seu grupo mesmo num miolo pequeno, onde os
+    quadrados das quinas se sobrepõem.
+    """
+    free = {(r, c) for (r, c) in slot_cells if grid[r][c] is None}
+    need = {anchor: len(cars) for cars, anchor in segs}
+    claims = sorted((_corner_key(cell, anchor), anchor, cell)
+                    for anchor in need for cell in free)
+    reserved = {anchor: [] for anchor in need}
+    for _key, anchor, cell in claims:
+        if need[anchor] and cell in free:
+            free.remove(cell)
+            reserved[anchor].append(cell)
+            need[anchor] -= 1
     return reserved
 
 
-def _place_overflow_grays(grid: list, segs: list) -> None:
-    """Posiciona os grupos de cinzas nas suas quinas, célula mais próxima
-    da ponta primeiro (cresce na diagonal para o centro)."""
-    rows, cols = len(grid), len(grid[0])
+def _place_overflow_grays(grid: list, segs: list, reserved: dict) -> None:
+    """Posiciona cada grupo de cinzas nas células reservadas da sua quina.
+
+    Primeiro as células que encostam no anel (os braços), por último as de
+    dentro: os tons mais parecidos com o canto ficam na borda do grupo e os
+    mais divergentes no lado virado para os coloridos."""
     for cars, anchor in segs:
-        i = 0
-        for r, c in _corner_cells(rows, cols, anchor):
-            if i >= len(cars):
-                break
-            if grid[r][c] is None:
-                grid[r][c] = cars[i][0]
-                i += 1
+        r0, c0 = anchor
+        cells = sorted(reserved[anchor],
+                       key=lambda rc: (min(abs(rc[0] - r0), abs(rc[1] - c0)) > 1,
+                                       _corner_key(rc, anchor)))
+        for (car, _h, _s, _v), (r, c) in zip(cars, cells):
+            grid[r][c] = car
 
 
 def _place_chroma(grid: list, chroma: list, total_rows: int, total_cols: int,
@@ -519,10 +523,11 @@ def _ring_fill(cars: list[Car], shelves: list[ShelfConfig],
     _place_grays(grid, ring_grays, outer_ring, cfg.partial_strategy)
     slot_cells = set(slot_map)
     segs = _corner_segments(grid, corner_grays)
-    reserved = _reserved_corner_cells(grid, segs, slot_cells)
+    corner_cells = _reserved_corner_cells(grid, segs, slot_cells)
     _place_chroma(grid, chroma, total_rows, total_cols, outer_set, cfg,
-                  reserved=reserved, slot_cells=slot_cells)
-    _place_overflow_grays(grid, segs)
+                  reserved={cell for cells in corner_cells.values() for cell in cells},
+                  slot_cells=slot_cells)
+    _place_overflow_grays(grid, segs, corner_cells)
 
     return _grid_to_assignment(grid, cars, slot_map, total_rows, total_cols)
 

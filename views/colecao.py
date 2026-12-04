@@ -156,7 +156,11 @@ def _render_editar(editing_car) -> None:
         l2c1, l2c2 = st.columns(2)
         with l2c1:
             fab_opts = existing_fabricantes + ["+ Novo fabricante"]
-            fab_idx = fab_opts.index(editing_car.fabricante) if editing_car.fabricante in fab_opts else 0
+            # Hot Wheels é o fabricante mais comum: garantido na lista e padrão
+            # pré-selecionado quando o carro não tem fabricante próprio
+            if "Hot Wheels" not in existing_fabricantes:
+                fab_opts.insert(0, "Hot Wheels")
+            fab_idx = fab_opts.index(editing_car.fabricante) if editing_car.fabricante in fab_opts else fab_opts.index("Hot Wheels")
             fabricante_sel = st.selectbox("Fabricante da miniatura", fab_opts, index=fab_idx, key="edit_fab_sel")
         with l2c2:
             serie_opts = existing_series + ["+ Nova série"]
@@ -283,7 +287,11 @@ def _render_adicionar() -> None:
             modelo = st.text_input("Modelo")
         l2c1, l2c2 = st.columns(2)
         with l2c1:
-            fabricante_sel = st.selectbox("Fabricante da miniatura", existing_fabricantes + ["+ Novo fabricante"])
+            fab_opts = existing_fabricantes + ["+ Novo fabricante"]
+            # Hot Wheels é o fabricante mais comum: garantido na lista e pré-selecionado
+            if "Hot Wheels" not in existing_fabricantes:
+                fab_opts.insert(0, "Hot Wheels")
+            fabricante_sel = st.selectbox("Fabricante da miniatura", fab_opts, index=fab_opts.index("Hot Wheels"))
         with l2c2:
             serie_opts = existing_series + ["+ Nova série"]
             # Mainline é o mais comum da marca: garantido na lista e pré-selecionado

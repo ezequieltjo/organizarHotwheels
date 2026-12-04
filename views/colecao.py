@@ -160,7 +160,11 @@ def _render_editar(editing_car) -> None:
             fabricante_sel = st.selectbox("Fabricante da miniatura", fab_opts, index=fab_idx, key="edit_fab_sel")
         with l2c2:
             serie_opts = existing_series + ["+ Nova série"]
-            serie_idx = serie_opts.index(editing_car.serie_tipo) if editing_car.serie_tipo in serie_opts else 0
+            # Mainline é o mais comum da marca: garantido na lista e padrão
+            # pré-selecionado quando o carro não tem série própria
+            if "Mainline" not in existing_series:
+                serie_opts.insert(0, "Mainline")
+            serie_idx = serie_opts.index(editing_car.serie_tipo) if editing_car.serie_tipo in serie_opts else serie_opts.index("Mainline")
             serie_sel = st.selectbox("Série", serie_opts, index=serie_idx, key="edit_serie_sel")
         l3c1, l3c2 = st.columns(2)
         with l3c1:
@@ -281,7 +285,11 @@ def _render_adicionar() -> None:
         with l2c1:
             fabricante_sel = st.selectbox("Fabricante da miniatura", existing_fabricantes + ["+ Novo fabricante"])
         with l2c2:
-            serie_sel = st.selectbox("Série", existing_series + ["+ Nova série"])
+            serie_opts = existing_series + ["+ Nova série"]
+            # Mainline é o mais comum da marca: garantido na lista e pré-selecionado
+            if "Mainline" not in existing_series:
+                serie_opts.insert(0, "Mainline")
+            serie_sel = st.selectbox("Série", serie_opts, index=serie_opts.index("Mainline"))
         l3c1, _ = st.columns(2)
         with l3c1:
             ano = st.number_input("Ano", min_value=1950, max_value=2030, value=2024)

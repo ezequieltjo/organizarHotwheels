@@ -90,13 +90,14 @@ def _um(sel, default="Todos"):
     return sel or default
 
 
-def list_toolbar(source: list, prefix: str, paginar=None) -> tuple[list, int]:
+def list_toolbar(source: list, prefix: str, paginar=None,
+                 visao_opcoes: tuple | None = None) -> tuple[list, int]:
     """Busca + filtros + ordenação compactos, em 2 linhas.
 
-    Linha 1: busca (expande) | ordenar (fixo no fim). Linha 2: páginas
-    (callback paginar, à esquerda) | contagem, filtros e reset à direita,
-    com as mesmas larguras da toolbar antiga. Retorna (cars, página ativa) —
-    a página é sempre 1 quando paginar não é informado."""
+    Linha 1: busca (expande) | ordenar (fixo no fim). Linha 2: (opcional)
+    seletor Lista|Grade | páginas (callback paginar) | contagem, filtros e
+    reset à direita, com as mesmas larguras da toolbar antiga. Retorna
+    (cars, página ativa) — a página é sempre 1 quando paginar não é informado."""
     n_exibidos = len(filter_cars(source,
                                   st.session_state.get(f"busca_{prefix}", ""),
                                   _um(st.session_state.get(f"filtro_marca_{prefix}", "Todas"), "Todas"),
@@ -110,7 +111,14 @@ def list_toolbar(source: list, prefix: str, paginar=None) -> tuple[list, int]:
     with c_ordem:
         ordem = st.selectbox("Ordenar por", ORDEM_OPTS, key=f"ordem_{prefix}",
                              label_visibility="collapsed")
-    c_pag, c_cnt, c_filtro, c_res = st.columns([4.3, 1.15, 1.15, 0.4])
+    if visao_opcoes:
+        c_visao, c_pag, c_cnt, c_filtro, c_res = st.columns([1.3, 3.0, 1.15, 1.15, 0.4])
+        with c_visao:
+            st.segmented_control("Visão", visao_opcoes, key=f"visao_{prefix}",
+                                 default=visao_opcoes[0], required=True,
+                                 label_visibility="collapsed")
+    else:
+        c_pag, c_cnt, c_filtro, c_res = st.columns([4.3, 1.15, 1.15, 0.4])
     with c_cnt:
         # caixa de 40px (altura da linha) com line-height igual: texto centrado
         # na vertical e alinhado à direita, encostado no botão de Filtros

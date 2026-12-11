@@ -86,15 +86,21 @@ def badges_html(car, repetidos: set) -> str:
     return '<span class="hw-badges">' + "".join(pills) + "</span>"
 
 
-def render_car_card(car, repetidos: set, prefix: str, actions: list) -> None:
-    """Card vertical p/ mobile: foto grande em cima, texto central, botões em linha."""
+def render_car_card(car, repetidos: set, prefix: str, actions: list,
+                    compacto: bool = False) -> None:
+    """Card vertical (mobile da lista e grade da coleção): foto, texto central, botões.
+
+    compacto: só nome + badges (grade da coleção), sem fabricante/série."""
     st.markdown(foto_html(car), unsafe_allow_html=True)
     zoom_btn(car, "card")
-    st.markdown(
-        f"<div style='text-align:center'><b>{car.marca} {car.modelo}</b> — "
-        f"{car.fabricante or '?'} | {car.serie_tipo}"
-        f"{badges_html(car, repetidos)}</div>",
-        unsafe_allow_html=True)
+    if compacto:
+        texto = f"<b>{car.marca} {car.modelo}</b>{badges_html(car, repetidos)}"
+    else:
+        texto = (f"<b>{car.marca} {car.modelo}</b> — "
+                 f"{car.fabricante or '?'} | {car.serie_tipo}"
+                 f"{badges_html(car, repetidos)}")
+    st.markdown(f"<div style='text-align:center;min-height:2.75rem'>{texto}</div>",
+                unsafe_allow_html=True)
     btns = st.columns(len(actions))
     for i, (btn_col, (icon, help_text, fn)) in enumerate(zip(btns, actions)):
         ic = icon(car) if callable(icon) else icon
@@ -123,15 +129,24 @@ def _paginar(prefix: str, total: int) -> int:
 
 @st.fragment
 def render_car_list(source: list, prefix: str, actions: list) -> None:
-    """Cards em linhas (desktop) ou grade 2 colunas (mobile), paginados.
+    """Grade de cards (padrão) ou lista em linhas (seletor Grade|Lista), paginados.
 
-    actions: (emoji|fn(car), help, fn(car)). Fragment: busca, filtros e página
-    rerunam só este bloco; as ações de linha chamam st.rerun() padrão
+    actions: (emoji|fn(car), help, fn(car)). Fragment: busca, filtros, visão e
+    página rerunam só este bloco; as ações chamam st.rerun() padrão
     (scope='app') porque atualizam contagens do cabeçalho."""
     repetidos = nomes_repetidos(source)
-    cars, pagina = list_toolbar(source, prefix, paginar=partial(_paginar, prefix))
+    cars, pagina = list_toolbar(source, prefix, paginar=partial(_paginar, prefix),
+                                visao_opcoes=("Grade", "Lista"))
     maybe_zoom()
     cars = cars[(pagina - 1) * TAM_PAGINA: pagina * TAM_PAGINA]
+    if (st.session_state.get(f"visao_{prefix}") or "Grade") == "Grade":
+        per_row = 2 if is_mobile() else 5
+        for i in range(0, len(cars), per_row):
+            cols = st.columns(per_row)
+            for col, car in zip(cols, cars[i:i + per_row]):
+                with col:
+                    render_car_card(car, repetidos, prefix, actions, compacto=True)
+        return
     if is_mobile():
         for i in range(0, len(cars), 2):
             cols = st.columns(2)

@@ -10,6 +10,8 @@ __pycache__/
 # Tool/test artifacts
 .codegraph/
 .coverage
+.mimosa/
+.playright-cli/
 
 # Thumbnails derivados (cache gerado em runtime)
 photos/thumbs/

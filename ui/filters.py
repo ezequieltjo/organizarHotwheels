@@ -19,12 +19,14 @@ def nomes_repetidos(cars: list) -> set:
 
 
 def filter_cars(cars: list, busca: str, marca: str, serie: str,
-                status: str = "Todos", fabricante: str = "Todos") -> list:
-    """Aplica busca textual + filtros de marca, série, status (arquivado/custom) e fabricante."""
+                status: str = "Todos", fabricante: str = "Todos",
+                ano="Todos") -> list:
+    """Aplica busca textual + filtros de marca, série, status (arquivado/custom), fabricante e ano."""
     if busca.strip():
         b = busca.lower()
         cars = [c for c in cars if b in c.modelo.lower() or b in c.marca.lower()
-                or b in c.fabricante.lower() or b in c.serie_tipo.lower()]
+                or b in c.fabricante.lower() or b in c.serie_tipo.lower()
+                or b in str(c.ano)]
     if marca != "Todas":
         cars = [c for c in cars if c.marca == marca]
     if serie != "Todas":
@@ -42,6 +44,8 @@ def filter_cars(cars: list, busca: str, marca: str, serie: str,
     elif status == "Repetidos":
         rep = nomes_repetidos(cars)
         cars = [c for c in cars if c.modelo in rep]
+    if ano != "Todos":
+        cars = [c for c in cars if c.ano == ano]
     return cars
 
 
@@ -51,6 +55,7 @@ def reset_filtros(prefix: str) -> None:
     st.session_state[f"filtro_marca_{prefix}"] = "Todas"
     st.session_state[f"filtro_serie_{prefix}"] = "Todas"
     st.session_state[f"filtro_fabricante_{prefix}"] = "Todos"
+    st.session_state[f"filtro_ano_{prefix}"] = "Todos"
     st.session_state[f"filtro_status_{prefix}"] = "Todos"
 
 
@@ -78,7 +83,8 @@ def sort_cars(cars: list, ordem: str) -> list:
 def _ativos(prefix: str) -> int:
     """Quantidade de filtros (além da busca) diferentes do padrão."""
     defaults = {"filtro_marca": "Todas", "filtro_serie": "Todas",
-                "filtro_fabricante": "Todos", "filtro_status": "Todos"}
+                "filtro_fabricante": "Todos", "filtro_ano": "Todos",
+                "filtro_status": "Todos"}
     return sum(1 for k, d in defaults.items()
                if _um(st.session_state.get(f"{k}_{prefix}", d), d) != d)
 
@@ -103,10 +109,11 @@ def list_toolbar(source: list, prefix: str, paginar=None,
                                   _um(st.session_state.get(f"filtro_marca_{prefix}", "Todas"), "Todas"),
                                   _um(st.session_state.get(f"filtro_serie_{prefix}", "Todas"), "Todas"),
                                   _um(st.session_state.get(f"filtro_status_{prefix}", "Todos")),
-                                  _um(st.session_state.get(f"filtro_fabricante_{prefix}", "Todos"), "Todos")))
+                                  _um(st.session_state.get(f"filtro_fabricante_{prefix}", "Todos"), "Todos"),
+                                  _um(st.session_state.get(f"filtro_ano_{prefix}", "Todos"), "Todos")))
     c_busca, c_ordem = st.columns([5.2, 1.8])
     with c_busca:
-        busca = st.text_input("Buscar", placeholder="modelo, marca, fabricante ou série...",
+        busca = st.text_input("Buscar", placeholder="modelo, marca, fabricante, série ou ano...",
                               key=f"busca_{prefix}", label_visibility="collapsed")
     with c_ordem:
         ordem = st.selectbox("Ordenar por", ORDEM_OPTS, key=f"ordem_{prefix}",
@@ -136,6 +143,8 @@ def list_toolbar(source: list, prefix: str, paginar=None,
                                         key=f"filtro_serie_{prefix}")
             filtro_fabricante = st.selectbox("Fabricante", ["Todos"] + sorted(set(c.fabricante for c in source if c.fabricante)),
                                              key=f"filtro_fabricante_{prefix}")
+            filtro_ano = st.selectbox("Ano", ["Todos"] + sorted(set(c.ano for c in source if c.ano)),
+                                      key=f"filtro_ano_{prefix}")
             # width fixo: sem ele o popover cresce para caber tudo em 1 linha;
             # ~330px divide os 6 status em 2 linhas (3+3) com pills no mínimo
             filtro_status = _um(st.pills("Status", STATUS_FILTRO_OPTS,
@@ -148,5 +157,5 @@ def list_toolbar(source: list, prefix: str, paginar=None,
         pagina = paginar(n_exibidos) if paginar else 1
 
     cars = sort_cars(filter_cars(source, busca, filtro_marca, filtro_serie,
-                                 filtro_status, filtro_fabricante), ordem)
+                                 filtro_status, filtro_fabricante, filtro_ano), ordem)
     return cars, pagina

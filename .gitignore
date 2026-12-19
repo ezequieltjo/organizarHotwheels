@@ -11,7 +11,7 @@ __pycache__/
 .codegraph/
 .coverage
 .mimosa/
-.playright-cli/
+.playwright-cli/
 
 # Thumbnails derivados (cache gerado em runtime)
 photos/thumbs/

@@ -114,7 +114,10 @@ def _paginar(prefix: str, total: int) -> int:
     reseta para 1 ao mudar busca/filtro/ordem. Retorna a página ativa (clampada)."""
     chaves = ("busca", "filtro_marca", "filtro_serie", "filtro_fabricante",
               "filtro_status", "ordem")
-    assinatura = tuple(st.session_state.get(f"{k}_{prefix}") for k in chaves)
+    # versão dos filtros no índice 0: o ↺ troca as chaves dos widgets do
+    # popover (não limpa os valores antigos), então a versão é o sinal do reset
+    assinatura = ((st.session_state.get(f"_versao_filtros_{prefix}", 0),)
+                  + tuple(st.session_state.get(f"{k}_{prefix}") for k in chaves))
     n_paginas = max(1, -(-total // TAM_PAGINA))
     if assinatura != st.session_state.get(f"_pag_sig_{prefix}"):
         st.session_state[f"pagina_{prefix}"] = 1

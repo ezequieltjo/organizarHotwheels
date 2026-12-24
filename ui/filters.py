@@ -49,14 +49,27 @@ def filter_cars(cars: list, busca: str, marca: str, serie: str,
     return cars
 
 
+def _chave(base: str, prefix: str) -> str:
+    """Chave dos widgets de filtro dentro do popover, versionada a cada ↺.
+
+    Com o popover fechado seus widgets ficam desmontados no frontend e a
+    cache local deles não recebe o valor resetado pelo callback — na próxima
+    interação com o fragmento o valor velho (ex.: "Repetidos") é reenviado ao
+    servidor e sobrescreve o reset. Trocando a chave a cada reset, o widget
+    novo não tem cache no frontend e nasce no default."""
+    n = st.session_state.get(f"_versao_filtros_{prefix}", 0)
+    return f"{base}_{prefix}" if n == 0 else f"{base}_{prefix}_{n}"
+
+
 def reset_filtros(prefix: str) -> None:
-    """Callback do botão ↺: limpa busca e filtros (roda antes do script)."""
+    """Callback do botão ↺: limpa busca e filtros (roda antes do script).
+
+    A busca fica fora do popover (sempre montada) e aceita gravação direta;
+    os filtros do popover são limpados via _chave (nova versão = widgets
+    novos, sem cache velha no frontend)."""
     st.session_state[f"busca_{prefix}"] = ""
-    st.session_state[f"filtro_marca_{prefix}"] = "Todas"
-    st.session_state[f"filtro_serie_{prefix}"] = "Todas"
-    st.session_state[f"filtro_fabricante_{prefix}"] = "Todos"
-    st.session_state[f"filtro_ano_{prefix}"] = "Todos"
-    st.session_state[f"filtro_status_{prefix}"] = "Todos"
+    st.session_state[f"_versao_filtros_{prefix}"] = (
+        st.session_state.get(f"_versao_filtros_{prefix}", 0) + 1)
 
 
 def sort_cars(cars: list, ordem: str) -> list:
@@ -86,7 +99,7 @@ def _ativos(prefix: str) -> int:
                 "filtro_fabricante": "Todos", "filtro_ano": "Todos",
                 "filtro_status": "Todos"}
     return sum(1 for k, d in defaults.items()
-               if _um(st.session_state.get(f"{k}_{prefix}", d), d) != d)
+               if _um(st.session_state.get(_chave(k, prefix), d), d) != d)
 
 
 def _um(sel, default="Todos"):
@@ -106,11 +119,11 @@ def list_toolbar(source: list, prefix: str, paginar=None,
     (cars, página ativa) — a página é sempre 1 quando paginar não é informado."""
     n_exibidos = len(filter_cars(source,
                                   st.session_state.get(f"busca_{prefix}", ""),
-                                  _um(st.session_state.get(f"filtro_marca_{prefix}", "Todas"), "Todas"),
-                                  _um(st.session_state.get(f"filtro_serie_{prefix}", "Todas"), "Todas"),
-                                  _um(st.session_state.get(f"filtro_status_{prefix}", "Todos")),
-                                  _um(st.session_state.get(f"filtro_fabricante_{prefix}", "Todos"), "Todos"),
-                                  _um(st.session_state.get(f"filtro_ano_{prefix}", "Todos"), "Todos")))
+                                  _um(st.session_state.get(_chave("filtro_marca", prefix), "Todas"), "Todas"),
+                                  _um(st.session_state.get(_chave("filtro_serie", prefix), "Todas"), "Todas"),
+                                  _um(st.session_state.get(_chave("filtro_status", prefix))),
+                                  _um(st.session_state.get(_chave("filtro_fabricante", prefix), "Todos"), "Todos"),
+                                  _um(st.session_state.get(_chave("filtro_ano", prefix), "Todos"), "Todos")))
     c_busca, c_ordem = st.columns([5.2, 1.8])
     with c_busca:
         busca = st.text_input("Buscar", placeholder="modelo, marca, fabricante, série ou ano...",
@@ -138,17 +151,17 @@ def list_toolbar(source: list, prefix: str, paginar=None,
         rotulo = f":material/tune: Filtros ({n})" if n else ":material/tune: Filtros"
         with st.popover(rotulo, use_container_width=True):
             filtro_marca = st.selectbox("Marca", ["Todas"] + sorted(set(c.marca for c in source if c.marca)),
-                                        key=f"filtro_marca_{prefix}")
+                                        key=_chave("filtro_marca", prefix))
             filtro_serie = st.selectbox("Série", ["Todas"] + sorted(set(c.serie_tipo for c in source if c.serie_tipo)),
-                                        key=f"filtro_serie_{prefix}")
+                                        key=_chave("filtro_serie", prefix))
             filtro_fabricante = st.selectbox("Fabricante", ["Todos"] + sorted(set(c.fabricante for c in source if c.fabricante)),
-                                             key=f"filtro_fabricante_{prefix}")
+                                             key=_chave("filtro_fabricante", prefix))
             filtro_ano = st.selectbox("Ano", ["Todos"] + sorted(set(c.ano for c in source if c.ano)),
-                                      key=f"filtro_ano_{prefix}")
+                                      key=_chave("filtro_ano", prefix))
             # width fixo: sem ele o popover cresce para caber tudo em 1 linha;
             # ~330px divide os 6 status em 2 linhas (3+3) com pills no mínimo
             filtro_status = _um(st.pills("Status", STATUS_FILTRO_OPTS,
-                                         key=f"filtro_status_{prefix}",
+                                         key=_chave("filtro_status", prefix),
                                          selection_mode="single", width=330))
     with c_res:
         st.button("↺", help="Limpar busca e filtros", key=f"reset_filtros_{prefix}",

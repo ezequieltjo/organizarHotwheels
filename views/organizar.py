@@ -141,7 +141,9 @@ def render() -> None:
                 clear_positions()
                 apply_positions(assignment)
                 refresh()
-                del st.session_state.assignment
+                # assignment pode não estar no session_state (fallback lê
+                # posições do banco); pop tolera a chave ausente
+                st.session_state.pop("assignment", None)
                 st.success("Posições salvas!")
                 st.rerun()
             if c2.button("Exportar CSV"):
